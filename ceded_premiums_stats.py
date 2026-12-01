@@ -2,212 +2,234 @@ import os
 import pandas as pd
 import numpy as np
 import matplotlib.pyplot as plt
-import matplotlib.dates as mdates
-import seaborn as sns
-from scipy import stats
+import scipy.stats as stats
+from matplotlib.patches import Patch
 
 def main():
-    file_name = "ceded_premiums_matches_extended.xlsx"
+    # -------------------------------------------------------------------------
+    # 1. FILE PATH DEFINITIONS & DATA LOADING
+    # -------------------------------------------------------------------------
+    file_name = "ceded_premiums_matches.xlsx"
     sheet_name = "Unique Ceded Premiums"
     
+    # Verify local existence of Excel file
     if not os.path.exists(file_name):
-        raise FileNotFoundError(f"Could not find '{file_name}'. Ensure it is in your working directory.")
-
-    df = pd.read_excel(file_name, sheet_name=sheet_name)
-    df.columns = df.columns.str.strip()
-
-    # Automatically map size_millions / Size to Sidecar Capitalization ($M) if missing
-    if "Sidecar Capitalization ($M)" not in df.columns:
-        if "size_millions" in df.columns:
-            df["Sidecar Capitalization ($M)"] = pd.to_numeric(df["size_millions"], errors="coerce")
-        elif "Size" in df.columns:
-            df["Sidecar Capitalization ($M)"] = pd.to_numeric(
-                df["Size"].astype(str).str.replace(r'[^\d.]', '', regex=True), errors="coerce"
-            )
-
-    # -------------------------------------------------------------------------
-    # 1. FILTER & CLEAN DATA (Only Verified Loss Ratios)
-    # -------------------------------------------------------------------------
-    loss_df = df.dropna(subset=["Sidecar Loss Ratio (%)"]).copy()
-    loss_df["Sidecar Loss Ratio (%)"] = pd.to_numeric(loss_df["Sidecar Loss Ratio (%)"], errors="coerce")
-    loss_df["Ceded Premiums ($M)"] = pd.to_numeric(loss_df["Ceded Premiums ($M)"], errors="coerce")
-    loss_df["Sidecar Year"] = pd.to_numeric(loss_df["Sidecar Year"], errors="coerce")
-    loss_df["Sidecar Capitalization ($M)"] = pd.to_numeric(loss_df["Sidecar Capitalization ($M)"], errors="coerce")
-
-    print(f"Found {len(loss_df)} records with verified Loss Ratio figures.")
-
-    # -------------------------------------------------------------------------
-    # GRAPHIC 1: MT. LOGAN RE HISTORICAL LOSS RATIO TREND & RECAPITALIZATION TIMELINE
-    # -------------------------------------------------------------------------
-    logan_df = loss_df[loss_df["Reinsurance Sidecar"].str.contains("Logan", case=False, na=False)].sort_values("Sidecar Year").copy()
-    logan_df["Date"] = pd.to_datetime(logan_df["Sidecar Year"].astype(int).astype(str) + "-01-01")
-
-    fig1, ax1 = plt.subplots(figsize=(13, 7.5), dpi=100)
-    ax1.plot(logan_df["Date"], logan_df["Sidecar Loss Ratio (%)"], marker='o', color='#1F4E79', linewidth=2.5, markersize=8, label="Mt. Logan Re Loss Ratio (%)", zorder=3)
-    ax1.axhline(100, color='#D9534F', linestyle='--', linewidth=1.5, label="100% Breakeven Line", zorder=2)
-
-    for _, row in logan_df.iterrows():
-        dt = row["Date"]
-        yr = row["Sidecar Year"]
-        lr = row["Sidecar Loss Ratio (%)"]
-        if pd.notnull(dt) and pd.notnull(lr):
-            if yr in [2017, 2018]:
-                ax1.annotate(f"{lr:.1f}%", (dt, lr), textcoords="offset points", xytext=(0, 10), ha='center', fontweight='bold', color='#D9534F', fontsize=9.5)
-            elif yr in [2015, 2016]:
-                ax1.annotate(f"{lr:.1f}%", (dt, lr), textcoords="offset points", xytext=(0, -14), ha='center', fontweight='bold', fontsize=8.5)
-            else:
-                ax1.annotate(f"{lr:.1f}%", (dt, lr), textcoords="offset points", xytext=(0, 8), ha='center', fontweight='bold', fontsize=8.5)
-
-    recap_events = [
-        {"date": "2013-01-01", "label": "Inception (Jan 2013)\n$250M", "y": 142, "ha": "left", "x_off": 5},
-        {"date": "2014-10-01", "label": "Recap (Oct 2014)\n~$480M", "y": 115, "ha": "right", "x_off": -5},
-        {"date": "2015-01-01", "label": "Recap (Jan 2015)\n~$810M", "y": 142, "ha": "left", "x_off": 5},
-        {"date": "2016-01-01", "label": "Recap 2016:\n• Jan: $860M\n• Apr: $1.00B", "y": 80, "ha": "right", "x_off": -6},
-        {"date": "2017-07-01", "label": "Recap (Jul 2017)\n$949M", "y": 60, "ha": "right", "x_off": -6},
-        {"date": "2018-01-01", "label": "Recap (Jan 2018)\n$1.03B", "y": 42, "ha": "left", "x_off": 6}
-    ]
-
-    for event in recap_events:
-        event_date = pd.to_datetime(event["date"])
-        ax1.axvline(x=event_date, color='crimson', linestyle='--', linewidth=1.2, alpha=0.75, zorder=1)
-        ax1.annotate(
-            event["label"],
-            xy=(event_date, event["y"]),
-            xytext=(event["x_off"], 0),
-            textcoords="offset points",
-            color='crimson',
-            fontsize=8,
-            fontweight='bold',
-            ha=event["ha"],
-            va='center',
-            bbox=dict(boxstyle='round,pad=0.25', facecolor='white', edgecolor='crimson', alpha=0.9, linewidth=0.8)
+        raise FileNotFoundError(
+            f"Could not find '{file_name}' in your current working directory ({os.getcwd()}).\n"
+            f"Please ensure the Excel file is saved in this directory!"
         )
 
-    ax1.xaxis.set_major_locator(mdates.YearLocator())
-    ax1.xaxis.set_major_formatter(mdates.DateFormatter('%Y'))
-    fig1.autofmt_xdate(rotation=45)
+    print(f"Reading '{sheet_name}' from {file_name}...")
+    
+    try:
+        df = pd.read_excel(file_name, sheet_name=sheet_name)
+        # Strip trailing/leading spaces from headers
+        df.columns = df.columns.str.strip()
+    except Exception as e:
+        print(f"Error reading the Excel sheet: {e}")
+        print("Please verify that openpyxl is installed in your conda environment: pip install openpyxl")
+        return
 
-    ax1.set_title("1. Mt. Logan Re Volatility & Sidecar Capitalization Timeline (2013–2024)\n[Property Catastrophe Tail Risk Impact & Recapitalization Events]", fontsize=12, fontweight="bold", pad=15)
-    ax1.set_xlabel("Sidecar Year", fontsize=9.5, fontweight="bold")
-    ax1.set_ylabel("Sidecar Loss Ratio (%)", fontsize=9.5, fontweight="bold")
-    ax1.set_ylim(10, 165)
+    # -------------------------------------------------------------------------
+    # SPONSOR COLOR MAPPING & SCHEME DEFINITIONS
+    # -------------------------------------------------------------------------
+    sponsor_colors = {
+        "W. R. Berkley Corporation": "#5B9BD5",  # Light Blue
+        "AXIS Capital": "#70AD47",               # Green
+        "RenaissanceRe": "#7030A0",              # Purple
+        "Everest Re": "#ED7D31",                 # Orange
+        "Aspen": "#FFC000"                        # Yellow
+    }
+    
+    fit_line_color = "#D9534F"                   # Red for all regression lines
+
+    def get_color_list(sponsor_series):
+        return [sponsor_colors.get(s, "#A5A5A5") for s in sponsor_series]
+
+    # Clean data subset
+    reg_df = df.dropna(subset=["size_millions", "Ceded Premiums ($M)"]).copy()
+    total_n = len(reg_df)
+
+    # Common legend handles for sponsors
+    sponsor_handles = [
+        Patch(facecolor=color, edgecolor="black", label=sp.replace(" Corporation", "")) 
+        for sp, color in sponsor_colors.items() if sp in reg_df["Sponsor"].values
+    ]
+
+    # -------------------------------------------------------------------------
+    # WINDOW 1: OVERALL SCATTER PLOT (RAW DATA ONLY - NO FIT LINE)
+    # -------------------------------------------------------------------------
+    print("Generating Window #1: Overall Scatter Plot (Raw Data)...")
+    fig1 = plt.figure(1, figsize=(7.5, 6.0), dpi=100)
+    ax1 = fig1.add_subplot(111)
+    
+    # Scatter plot color-coded by sponsor
+    ax1.scatter(
+        reg_df["size_millions"], reg_df["Ceded Premiums ($M)"], 
+        color=get_color_list(reg_df["Sponsor"]), 
+        edgecolor="black", linewidth=0.8, s=90, alpha=0.9, zorder=3
+    )
+    
+    ax1.set_title("Net Ceded Premiums vs. Sidecar Capitalization", fontsize=20, fontweight="bold", pad=12)
+    ax1.set_xlabel("Sidecar Capitalization ($M)", fontsize=15, fontweight="bold")
+    ax1.set_ylabel("Net Ceded Premiums ($M)", fontsize=15, fontweight="bold")
     ax1.grid(True, linestyle=":", alpha=0.6)
-    ax1.legend(loc="upper right", frameon=True, facecolor="white")
+    ax1.set_xlim(left=0)
+    ax1.set_ylim(bottom=0)
+    
+    # n = 28 Marker Box
+    ax1.text(
+        0.04, 0.94, f"n = {total_n}", transform=ax1.transAxes, fontsize=10, fontweight='bold',
+        verticalalignment='top', bbox=dict(boxstyle='round,pad=0.5', facecolor='white', alpha=0.92, edgecolor='#CCCCCC')
+    )
+    
+    ax1.legend(
+        handles=sponsor_handles, 
+        loc="lower right", 
+        fontsize=8.5, 
+        frameon=True, 
+        facecolor="white", 
+        title="Sponsors",
+        title_fontsize=9.5
+    )
     fig1.tight_layout()
 
     # -------------------------------------------------------------------------
-    # GRAPHIC 2: SPONSOR / SIDECAR AVERAGE LOSS RATIO COMPARISON
+    # WINDOWS 2 - 6: INDIVIDUAL SPONSOR LINEAR REGRESSIONS
     # -------------------------------------------------------------------------
-    fig2, ax2 = plt.subplots(figsize=(7.5, 5.0), dpi=100)
-    sponsor_avg = loss_df.groupby("Sponsor")["Sidecar Loss Ratio (%)"].agg(["mean", "count"]).reset_index()
-    bars = ax2.bar(sponsor_avg["Sponsor"], sponsor_avg["mean"], color=["#5B9BD5", "#ED7D31"], edgecolor="black", width=0.45)
+    sponsors_list = list(sponsor_colors.keys())
     
-    for bar in bars:
-        h = bar.get_height()
-        ax2.annotate(f"{h:.1f}%", xy=(bar.get_x() + bar.get_width()/2, h), xytext=(0, 4),
-                    textcoords="offset points", ha='center', va='bottom', fontweight='bold')
-
-    ax2.set_title("2. Average Loss Ratio by Sponsor (Verified Records)", fontsize=11, fontweight="bold", pad=12)
-    ax2.set_ylabel("Mean Loss Ratio (%)", fontsize=9.5, fontweight="bold")
-    ax2.set_ylim(0, max(sponsor_avg["mean"]) * 1.25)
-    ax2.grid(axis='y', linestyle=":", alpha=0.6)
-    fig2.tight_layout()
-
-    # -------------------------------------------------------------------------
-    # GRAPHIC 3: CEDED PREMIUM VOLUME VS. LOSS RATIO (LINEAR REGRESSION)
-    # -------------------------------------------------------------------------
-    fig3, ax3 = plt.subplots(figsize=(8.0, 5.5), dpi=100)
-    scatter_df = loss_df.dropna(subset=["Ceded Premiums ($M)", "Sidecar Loss Ratio (%)"])
-
-    x = scatter_df["Ceded Premiums ($M)"].values
-    y = scatter_df["Sidecar Loss Ratio (%)"].values
-
-    ax3.scatter(x, y, color="#1F4E79", edgecolor="black", s=80, alpha=0.8, label="Observed Data", zorder=2)
-
-    if len(x) > 1:
-        res = stats.linregress(x, y)
-        x_seq = np.linspace(x.min(), x.max(), 100)
-        y_pred = res.slope * x_seq + res.intercept
-
-        ax3.plot(x_seq, y_pred, color="crimson", linewidth=2, linestyle="-", label="Linear Regression Fit", zorder=3)
-
-        stats_text = (
-            f"Linear Regression:\n"
-            f"Slope: {res.slope:.4f}\n"
-            f"Intercept: {res.intercept:.2f}\n"
-            f"R²: {res.rvalue**2:.4f}\n"
-            f"p-value: {res.pvalue:.4f}\n"
-            f"Std Error: {res.stderr:.4f}"
-        )
-        ax3.text(0.05, 0.95, stats_text, transform=ax3.transAxes, verticalalignment='top',
-                 bbox=dict(boxstyle='round,pad=0.5', facecolor='white', edgecolor='gray', alpha=0.9),
-                 fontsize=9, family='monospace')
-
-    ax3.set_title("3. Ceded Premium Volume vs. Sidecar Loss Ratio", fontsize=11, fontweight="bold", pad=12)
-    ax3.set_xlabel("Ceded Premiums ($M)", fontsize=9.5, fontweight="bold")
-    ax3.set_ylabel("Sidecar Loss Ratio (%)", fontsize=9.5, fontweight="bold")
-    ax3.grid(True, linestyle=":", alpha=0.6)
-    ax3.legend(loc="upper right", frameon=True, facecolor="white")
-    fig3.tight_layout()
-
-    # -------------------------------------------------------------------------
-    # GRAPHIC 4: MT. LOGAN RE CAPITALIZATION OVER TIME BAR GRAPH
-    # -------------------------------------------------------------------------
-    fig4, ax4 = plt.subplots(figsize=(10.0, 5.5), dpi=100)
-    logan_cap = logan_df.dropna(subset=["Sidecar Capitalization ($M)"])
-
-    if not logan_cap.empty:
-        bars4 = ax4.bar(logan_cap["Sidecar Year"].astype(int).astype(str), logan_cap["Sidecar Capitalization ($M)"],
-                        color="#1F4E79", edgecolor="black", width=0.5)
+    for idx, sponsor_name in enumerate(sponsors_list, start=2):
+        print(f"Generating Window #{idx}: Linear Regression for {sponsor_name}...")
         
-        for bar in bars4:
-            h = bar.get_height()
-            ax4.annotate(f"${h:.0f}M", xy=(bar.get_x() + bar.get_width()/2, h), xytext=(0, 4),
-                        textcoords="offset points", ha='center', va='bottom', fontweight='bold', fontsize=8.5)
-
-    ax4.set_title("4. Mt. Logan Re Capitalization Over Time (2013–2024)", fontsize=11, fontweight="bold", pad=12)
-    ax4.set_xlabel("Sidecar Year", fontsize=9.5, fontweight="bold")
-    ax4.set_ylabel("Sidecar Capitalization ($M)", fontsize=9.5, fontweight="bold")
-    ax4.grid(axis='y', linestyle=":", alpha=0.6)
-    fig4.tight_layout()
-
-    # -------------------------------------------------------------------------
-    # GRAPHIC 5: SIDECAR CAPITALIZATION VS. LOSS RATIO (LINEAR REGRESSION)
-    # -------------------------------------------------------------------------
-    fig5, ax5 = plt.subplots(figsize=(8.0, 5.5), dpi=100)
-    cap_scatter_df = loss_df.dropna(subset=["Sidecar Capitalization ($M)", "Sidecar Loss Ratio (%)"]).copy()
-
-    x_cap = cap_scatter_df["Sidecar Capitalization ($M)"].values
-    y_cap = cap_scatter_df["Sidecar Loss Ratio (%)"].values
-
-    ax5.scatter(x_cap, y_cap, color="#1F4E79", edgecolor="black", s=80, alpha=0.8, label="Observed Data", zorder=2)
-
-    if len(x_cap) > 1:
-        res_cap = stats.linregress(x_cap, y_cap)
-        x_cap_seq = np.linspace(x_cap.min(), x_cap.max(), 100)
-        y_cap_pred = res_cap.slope * x_cap_seq + res_cap.intercept
-
-        ax5.plot(x_cap_seq, y_cap_pred, color="crimson", linewidth=2, linestyle="-", label="Linear Regression Fit", zorder=3)
-
-        stats_text_cap = (
-            f"Linear Regression:\n"
-            f"Slope: {res_cap.slope:.4f}\n"
-            f"Intercept: {res_cap.intercept:.2f}\n"
-            f"R²: {res_cap.rvalue**2:.4f}\n"
-            f"p-value: {res_cap.pvalue:.4f}\n"
-            f"Std Error: {res_cap.stderr:.4f}"
+        sp_df = reg_df[reg_df["Sponsor"] == sponsor_name].copy()
+        x_sp = sp_df["size_millions"].values
+        y_sp = sp_df["Ceded Premiums ($M)"].values
+        n_sp = len(x_sp)
+        
+        fig = plt.figure(idx, figsize=(7.5, 6.0), dpi=100)
+        ax = fig.add_subplot(111)
+        
+        sp_color = sponsor_colors[sponsor_name]
+        
+        # Plot Scatter Points
+        ax.scatter(
+            x_sp, y_sp, 
+            color=sp_color, edgecolor="black", linewidth=0.8, s=95, alpha=0.9, zorder=3,
+            label=f"{sponsor_name} Points"
         )
-        ax5.text(0.05, 0.95, stats_text_cap, transform=ax5.transAxes, verticalalignment='top',
-                 bbox=dict(boxstyle='round,pad=0.5', facecolor='white', edgecolor='gray', alpha=0.9),
-                 fontsize=9, family='monospace')
+        
+        if n_sp > 1:
+            slope, intercept, r_val, p_val, std_err = stats.linregress(x_sp, y_sp)
+            x_margin = max(15, (x_sp.max() - x_sp.min()) * 0.15) if x_sp.max() != x_sp.min() else 20
+            x_line = np.linspace(max(0, x_sp.min() - x_margin), x_sp.max() + x_margin, 100)
+            y_line = slope * x_line + intercept
+            
+            # Red Line of Best Fit
+            ax.plot(
+                x_line, y_line, 
+                color=fit_line_color, linestyle="--", linewidth=2.0, 
+                label=f"Fit Line ($y = {slope:.3f}x + {intercept:.3f}$)"
+            )
+            
+            stats_text = f"r = {r_val:.4f}\nR² = {r_val**2:.4f}\nSlope = {slope:.4f}\nn = {n_sp}"
+        else:
+            stats_text = f"n = {n_sp}\n(Insufficient points for regression)"
 
-    ax5.set_title("5. Sidecar Capitalization vs. Sidecar Loss Ratio", fontsize=11, fontweight="bold", pad=12)
-    ax5.set_xlabel("Sidecar Capitalization ($M)", fontsize=9.5, fontweight="bold")
-    ax5.set_ylabel("Sidecar Loss Ratio (%)", fontsize=9.5, fontweight="bold")
-    ax5.grid(True, linestyle=":", alpha=0.6)
-    ax5.legend(loc="upper right", frameon=True, facecolor="white")
-    fig5.tight_layout()
+        ax.set_title(f"Capital Efficiency Ratio: {sponsor_name}", fontsize=20, fontweight="bold", pad=12)
+        ax.set_xlabel("Sidecar Capitalization ($M)", fontsize=15, fontweight="bold")
+        ax.set_ylabel("Net Ceded Premiums ($M)", fontsize=15, fontweight="bold")
+        ax.grid(True, linestyle=":", alpha=0.6)
+        
+        # Display Stats Box (No p-value)
+        ax.text(
+            0.04, 0.94, stats_text, transform=ax.transAxes, fontsize=9.0,
+            verticalalignment='top', bbox=dict(boxstyle='round,pad=0.5', facecolor='white', alpha=0.92, edgecolor='#CCCCCC')
+        )
+        
+        ax.legend(loc="lower right", fontsize=8.5, frameon=True, facecolor="white")
+        fig.tight_layout()
 
+    # -------------------------------------------------------------------------
+    # WINDOW 7: EXPOSURE GROUP EFFICIENCY ("Real Exposure Group", EXCLUDING "Other")
+    # -------------------------------------------------------------------------
+    print("Generating Window #7: Real Exposure Group Capital Efficiency (Excluding 'Other')...")
+    group_col = "Real Exposure Group"
+    
+    group_df = df.dropna(subset=["size_millions", "Ceded Premiums ($M)", group_col]).copy()
+    
+    # Exclude "Other" from analysis
+    group_df = group_df[group_df[group_col] != "Other"].copy()
+    
+    group_df["Ceded Premium Ratio"] = group_df["Ceded Premiums ($M)"] / group_df["size_millions"]
+
+    # Calculate Raw Simple Average
+    raw_averages = group_df.groupby(group_col)["Ceded Premium Ratio"].mean() * 100
+
+    # Calculate Sponsor-Weighted Group Average (to neutralize representation bias)
+    sponsor_group_means = group_df.groupby([group_col, "Sponsor"])["Ceded Premium Ratio"].mean()
+    weighted_averages = sponsor_group_means.groupby(group_col).mean() * 100
+
+    comp_df = pd.DataFrame({
+        "Unweighted (Raw) Mean": raw_averages,
+        "Sponsor-Weighted Mean": weighted_averages
+    }).sort_values(by="Sponsor-Weighted Mean", ascending=True)
+
+    fig7 = plt.figure(7, figsize=(8.0, 6.0), dpi=100)
+    ax7 = fig7.add_subplot(111)
+
+    y_indices = np.arange(len(comp_df))
+    bar_width = 0.35
+
+    rects1 = ax7.barh(y_indices + bar_width/2, comp_df["Unweighted (Raw) Mean"], bar_width, label='Raw Simple Average', color='#A5A5A5', edgecolor="black", linewidth=0.5)
+    rects2 = ax7.barh(y_indices - bar_width/2, comp_df["Sponsor-Weighted Mean"], bar_width, label='Sponsor-Weighted Average (Unbiased)', color='#1F4E79', edgecolor="black", linewidth=0.5)
+
+    for rect in rects1:
+        w = rect.get_width()
+        ax7.annotate(f'{w:.1f}%', xy=(w, rect.get_y() + rect.get_height() / 2), xytext=(4, 0),
+                     textcoords="offset points", ha='left', va='center', fontsize=8.5, fontweight='bold', color='#444444')
+
+    for rect in rects2:
+        w = rect.get_width()
+        ax7.annotate(f'{w:.1f}%', xy=(w, rect.get_y() + rect.get_height() / 2), xytext=(4, 0),
+                     textcoords="offset points", ha='left', va='center', fontsize=8.5, fontweight='bold', color='#1F4E79')
+
+    ax7.set_title("Capital Efficiency by Exposure Group", fontsize=20, fontweight="bold", pad=12)
+    ax7.set_xlabel("Average Capital Efficiency (%)", fontsize=20, fontweight="bold")
+    ax7.set_yticks(y_indices)
+    ax7.set_yticklabels(comp_df.index, fontsize=9.5)
+    
+    max_val = max(comp_df["Unweighted (Raw) Mean"].max(), comp_df["Sponsor-Weighted Mean"].max())
+    ax7.set_xlim(0, max_val * 1.18)
+    
+    ax7.xaxis.grid(True, linestyle="--", alpha=0.6)
+    ax7.set_axisbelow(True)
+    ax7.legend(loc="lower right", fontsize=8.5, frameon=True, facecolor="white", shadow=True)
+    fig7.tight_layout()
+
+    # Save images locally
+    plt.figure(1); plt.savefig("1_overall_scatter_raw.png", bbox_inches='tight', dpi=300)
+    for i, sp in enumerate(sponsors_list, start=2):
+        plt.figure(i); plt.savefig(f"{i}_regression_{sp.replace(' ', '_').replace('.', '')}.png", bbox_inches='tight', dpi=300)
+    plt.figure(7); plt.savefig("7_real_exposure_group_efficiency.png", bbox_inches='tight', dpi=300)
+
+    # -------------------------------------------------------------------------
+    # POSITION AND DISPLAY ALL 7 WINDOWS ON SCREEN
+    # -------------------------------------------------------------------------
+    try:
+        for fig_num in range(1, 8):
+            mng = plt.figure(fig_num).canvas.manager
+            # Stagger windows so all 7 are accessible on screen
+            x_pos = 30 + ((fig_num - 1) % 4) * 380
+            y_pos = 50 + ((fig_num - 1) // 4) * 420
+            mng.window.geometry(f"420+380+{x_pos}+{y_pos}")
+    except Exception:
+        pass
+
+    print("\n" + "="*65)
+    print(" ALL 7 GRAPHICS GENERATED AND DISPLAYING ON YOUR SCREEN ")
+    print("="*65)
+    
     plt.show()
 
 if __name__ == "__main__":
